@@ -1,0 +1,55 @@
+name: Keep demos awake
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"   # every 6 hours
+  workflow_dispatch:         # lets you run it by hand from the Actions tab
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install a headless browser
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Open each app and wake it if it is asleep
+        run: |
+          python - <<'EOF'
+          import re
+          from playwright.sync_api import sync_playwright
+
+          APPS = [
+              "https://plotguard-lokesh.streamlit.app/",
+              "https://codebhasha-lokeshram.streamlit.app/",
+          ]
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              for url in APPS:
+                  page = browser.new_page()
+                  try:
+                      page.goto(url, timeout=120000)
+                      page.wait_for_timeout(15000)
+                      woke = False
+                      for frame in page.frames:
+                          button = frame.get_by_role("button", name=re.compile("get this app back up", re.I))
+                          if button.count():
+                              button.first.click()
+                              woke = True
+                              break
+                      if woke:
+                          print(f"{url} was asleep. Waking it up...")
+                          page.wait_for_timeout(120000)
+                      else:
+                          print(f"{url} is awake.")
+                  except Exception as e:
+                      print(f"{url} could not be checked: {e}")
+                  finally:
+                      page.close()
+              browser.close()
+          EOF
